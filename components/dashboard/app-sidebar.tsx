@@ -13,7 +13,6 @@ import {
 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { mockProjects } from "@/lib/mock-data"
 import type { Project, Session, Site } from "@/lib/types"
 import { getScoreColor } from "@/lib/types"
 
@@ -49,14 +48,15 @@ import { Button } from "@/components/ui/button"
 interface AppSidebarProps {
   selectedProjectId: string
   onProjectChange: (projectId: string) => void
+  projects: Project[]
 }
 
-export function AppSidebar({ selectedProjectId, onProjectChange }: AppSidebarProps) {
+export function AppSidebar({ selectedProjectId, onProjectChange, projects }: AppSidebarProps) {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [searchQuery, setSearchQuery] = React.useState("")
 
-  const selectedProject = mockProjects.find((p) => p.id === selectedProjectId) || mockProjects[0]
+  const selectedProject = projects.find((p) => p.id === selectedProjectId) || projects[0]
 
   // Filter sessions and sites based on search
   const filteredSessions = React.useMemo(() => {
@@ -106,7 +106,7 @@ export function AppSidebar({ selectedProjectId, onProjectChange }: AppSidebarPro
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            {mockProjects.map((project) => (
+            {projects.map((project) => (
               <DropdownMenuItem
                 key={project.id}
                 onClick={() => onProjectChange(project.id)}

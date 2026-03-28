@@ -1,24 +1,27 @@
 "use client"
 
 import * as React from "react"
-import { usePathname, useSearchParams } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 
-import { mockProjects, getSiteById } from "@/lib/mock-data"
-import type { Site } from "@/lib/types"
+import { getProjects, getSiteById } from "@/lib/backend-data"
+import type { Project, Site } from "@/lib/types"
 
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/dashboard/app-sidebar"
 import { RightRail } from "@/components/dashboard/right-rail"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
 
-export default function DashboardLayout({
+function DashboardLayoutInner({
   children,
 }: {
   children: React.ReactNode
 }) {
   const pathname = usePathname()
+  const router = useRouter()
   const searchParams = useSearchParams()
-  const [selectedProjectId, setSelectedProjectId] = React.useState(mockProjects[0].id)
+  const [projects, setProjects] = React.useState<Project[]>([])
+  const [loadedProjects, setLoadedProjects] = React.useState(false)
+  const [selectedProjectId, setSelectedProjectId] = React.useState<string | null>(null)
 
   // Determine current view based on pathname
   const currentView = React.useMemo(() => {
@@ -28,41 +31,100 @@ export default function DashboardLayout({
     return "summary"
   }, [pathname])
 
-  // Get current site if viewing site detail
-  const currentSite = React.useMemo<Site | undefined>(() => {
-    if (currentView === "detail") {
-      const siteId = pathname.split("/sites/")[1]?.split("/")[0]
-      if (siteId) {
-        return getSiteById(siteId)
+  const [currentSiteState, setCurrentSiteState] = React.useState<Site | undefined>(undefined)
+
+  React.useEffect(() => {
+    const fromUrl = searchParams.get("project")
+    getProjects().then((loaded) => {
+      setLoadedProjects(true)
+      if (loaded.length > 0) {
+        setProjects(loaded)
+        if (fromUrl && loaded.some((p) => p.id === fromUrl)) {
+          setSelectedProjectId(fromUrl)
+        } else {
+          setSelectedProjectId(loaded[0].id)
+        }
       }
+    })
+  }, [searchParams])
+
+  React.useEffect(() => {
+    const resolve = async () => {
+      if (currentView === "detail") {
+        const siteId = pathname.split("/sites/")[1]?.split("/")[0]
+        if (siteId) {
+          setCurrentSiteState(await getSiteById(siteId))
+          return
+        }
+      }
+      const siteParam = searchParams.get("site")
+      if (siteParam) {
+        setCurrentSiteState(await getSiteById(siteParam))
+        return
+      }
+      setCurrentSiteState(undefined)
     }
-    // Also check search params for selected site
-    const siteParam = searchParams.get("site")
-    if (siteParam) {
-      return getSiteById(siteParam)
-    }
-    return undefined
+    resolve()
   }, [pathname, searchParams, currentView])
 
-  const selectedProject = mockProjects.find((p) => p.id === selectedProjectId) || mockProjects[0]
+  React.useEffect(() => {
+    if (!selectedProjectId) return
+    if (searchParams.get("project") === selectedProjectId) return
+    const params = new URLSearchParams(searchParams.toString())
+    params.set("project", selectedProjectId)
+    router.replace(`${pathname}?${params.toString()}`)
+  }, [selectedProjectId, pathname, router, searchParams])
+
+  const selectedProject = selectedProjectId
+    ? projects.find((p) => p.id === selectedProjectId)
+    : undefined
+
+  const handleProjectChange = React.useCallback((projectId: string) => {
+    setSelectedProjectId(projectId)
+  }, [])
+
+  if (!loadedProjects) {
+    return <div className="p-6 text-sm text-muted-foreground">Loading dashboard...</div>
+  }
+
+  if (!selectedProjectId || !selectedProject) {
+    return (
+      <div className="p-6 text-sm text-amber-600">
+        Backend mode is enabled but no project data is available. Verify API URL/auth token.
+      </div>
+    )
+  }
 
   return (
     <SidebarProvider defaultOpen>
       <AppSidebar
         selectedProjectId={selectedProjectId}
-        onProjectChange={setSelectedProjectId}
+        onProjectChange={handleProjectChange}
+        projects={projects}
       />
       <SidebarInset className="flex flex-col">
         <DashboardHeader
           project={selectedProject}
-          currentSite={currentSite}
+          currentSite={currentSiteState}
           currentView={currentView}
         />
         <div className="flex flex-1 overflow-hidden">
           <main className="flex-1 overflow-auto p-6">{children}</main>
-          <RightRail selectedSite={currentSite} projectId={selectedProjectId} />
+          <RightRail selectedSite={currentSiteState} projectId={selectedProjectId} />
         </div>
       </SidebarInset>
     </SidebarProvider>
+  )
+}
+
+export default function DashboardLayout({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  return (
+    <React.Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading dashboard...</div>}>
+      <DashboardLayoutInner>{children}</DashboardLayoutInner>
+    </React.Suspense>
   )
 }

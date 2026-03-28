@@ -16,6 +16,7 @@ import {
 import { cn } from "@/lib/utils"
 import type { Project, Site } from "@/lib/types"
 import { getScoreColor, RECOMMENDATION_CONFIG } from "@/lib/types"
+import { askProjectQuery } from "@/lib/backend-data"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -77,15 +78,22 @@ export function ProjectQuery({ project, sites }: ProjectQueryProps) {
     }
 
     setMessages((prev) => [...prev, userMessage])
+    const question = input.trim()
     setInput("")
     setIsLoading(true)
 
-    // Simulate AI response with mock data analysis
-    setTimeout(() => {
-      const response = generateMockResponse(input.trim(), sites)
+    try {
+      const answer = await askProjectQuery(project.id, question)
+      const response: Message = {
+        id: Date.now().toString(),
+        role: "assistant",
+        content: answer,
+        timestamp: new Date(),
+      }
       setMessages((prev) => [...prev, response])
+    } finally {
       setIsLoading(false)
-    }, 1000)
+    }
   }
 
   const handlePromptClick = (prompt: string) => {

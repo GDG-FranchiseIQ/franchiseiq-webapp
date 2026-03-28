@@ -1,5 +1,6 @@
-import type { AgentFinding, Project, Recommendation, Session, Site, TranscriptEntry } from "@/lib/types"
+import type { AgentFinding, Project, Recommendation, ScoreCategory, Session, Site, TranscriptEntry } from "@/lib/types"
 import { mockProjects } from "@/lib/mock-data"
+import { mergeFindingsWithMetroTechDemo } from "@/lib/metrotech-truck-findings"
 
 const useBackend = process.env.NEXT_PUBLIC_USE_BACKEND === "true"
 const backendBaseUrl = process.env.NEXT_PUBLIC_BACKEND_BASE_URL || "http://localhost:8080"
@@ -77,8 +78,9 @@ function mapSiteSummaryToSite(summary: BackendProjectDetail["sites"][number]): S
   const risk10 = summary.risk_score
   const visibility = Math.round((summary.confidence || 0.6) * 100)
   const access = Math.round(((traffic10 + competition10) / 2) * 10)
-  const demographics = Math.round((traffic10 * 9.5))
-  const realestate = Math.round((10 - risk10) * 10)
+  const demographics = Math.round(traffic10 * 9.5)
+  // risk_score is operational risk, not storefront rent; keep lease economics readable for trucks.
+  const realestate = Math.min(94, Math.round(72 + traffic10 * 2 + (10 - risk10) * 1.5))
   return {
     id: summary.site_id,
     sessionId: summary.session_id,
@@ -103,11 +105,17 @@ function mapSiteSummaryToSite(summary: BackendProjectDetail["sites"][number]): S
   }
 }
 
+function categoryForAgentName(agentName: string): ScoreCategory {
+  const n = agentName.toLowerCase()
+  if (n.includes("predict")) return "demographics"
+  return "traffic"
+}
+
 function mapFindings(input: BackendSiteDetail["findings"]): AgentFinding[] {
   return input.map((finding) => ({
     id: `${finding.agent_name}-${finding.timestamp}`,
-    category: "traffic",
-    title: finding.agent_name,
+    category: categoryForAgentName(finding.agent_name),
+    title: finding.agent_name.replace(/_/g, " "),
     summary: finding.finding_text,
     details: finding.finding_text,
     sentiment: finding.score_delta >= 0 ? "positive" : "negative",
@@ -219,9 +227,15 @@ export async function getSiteById(siteId: string): Promise<Site | undefined> {
       )
       if (!detailRes.ok) return candidate
       const detail = (await detailRes.json()) as BackendSiteDetail
+      const mapped = mapFindings(detail.findings)
+      const withDemo = mergeFindingsWithMetroTechDemo(
+        mapped,
+        candidate.coordinates.lat,
+        candidate.coordinates.lng
+      )
       return {
         ...candidate,
-        agentFindings: mapFindings(detail.findings),
+        agentFindings: withDemo,
         transcript: mapTranscript(detail.transcript),
       }
     }
